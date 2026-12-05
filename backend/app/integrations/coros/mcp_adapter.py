@@ -119,7 +119,6 @@ class CorosMcpAdapter(FitnessProvider):
         # Non-fatal issues from the last schedule_workouts call.
         self.warnings: list[str] = []
         # Experiment flags (set after first empirical attempt).
-        self._swim_direct_supported: bool | None = None
         self._library_cache: dict[int, list[dict[str, Any]]] = {}
 
     # -- MCP plumbing -----------------------------------------------------
@@ -177,7 +176,16 @@ class CorosMcpAdapter(FitnessProvider):
                 )
             texts = [c.get("text", "") for c in content["content"] if c.get("type") == "text"]
             if texts:
-                return "\n".join(texts)
+                joined = "\n".join(texts)
+                # The Coros MCP wraps tool output in a JSON string literal
+                # ("...\\n..."); unwrap it so downstream text parsing works.
+                try:
+                    decoded = json.loads(joined)
+                    if isinstance(decoded, str):
+                        return decoded
+                except (json.JSONDecodeError, ValueError):
+                    pass
+                return joined
             return content
         return content
 
@@ -534,59 +542,48 @@ class CorosMcpAdapter(FitnessProvider):
         today = dt.date.today()
         horizon = today + dt.timedelta(days=90)
 
+        failures = 0
+        attempted = 0
+        last_exc: CorosMcpError | None = None
         for w in workouts:
             if w.date < today or w.date > horizon:
                 self.warnings.append(
                     f"{w.date} {w.sport}: outside Coros scheduling window (today..+90d)"
                 )
                 continue
-
-            if w.sport in COURSE_SPORT_TYPES:
-                # Experiment note: try library first? No — run/cycle have
-                # native course support, which is richer than a library copy.
-                ids.append(self._schedule_direct(w))
-                continue
-
-            if w.sport == "swim":
-                # PRIMARY: user-created library swim workout.
-                scheduled = self._schedule_via_library(w, LIBRARY_SPORT_CODES["swim"])
-                if scheduled:
-                    ids.append(scheduled)
-                    continue
-                # EXPERIMENT: attempt direct creation (sportType 3). Verify
-                # empirically; if rejected, library scheduling is the fallback.
-                if self._swim_direct_supported is not False:
-                    try:
-                        course = self._course_for_scheduled(w)
-                        course["sportType"] = 3  # swim — may be rejected
-                        self._call_tool(
-                            "createScheduledWorkout",
-                            {"date": _yyyymmdd(w.date), "course": course},
+            attempted += 1
+            try:
+                if w.sport in COURSE_SPORT_TYPES:
+                    # Run/cycle have native course support via
+                    # createScheduledWorkout (sportTypes 1/2/5 only — swim
+                    # and strength are rejected, verified against tool docs).
+                    ids.append(self._schedule_direct(w))
+                elif w.sport in LIBRARY_SPORT_CODES:
+                    # Swim/strength: schedule a matching user-created
+                    # workout from the Coros library.
+                    scheduled = self._schedule_via_library(
+                        w, LIBRARY_SPORT_CODES[w.sport]
+                    )
+                    if scheduled:
+                        ids.append(scheduled)
+                    else:
+                        self.warnings.append(
+                            f"{w.date} {w.sport}: no matching workout in Coros "
+                            "library (create workouts in the Coros app to "
+                            "enable scheduling)"
                         )
-                        self._swim_direct_supported = True
-                        ids.append(f"direct-swim:{_yyyymmdd(w.date)}")
-                        continue
-                    except CorosMcpError as exc:
-                        self._swim_direct_supported = False
-                        log.info("Direct swim scheduling rejected by Coros: %s", exc)
-                self.warnings.append(
-                    f"{w.date} swim: no matching workout in Coros library "
-                    "(create swim workouts in the Coros app to enable scheduling)"
-                )
-                continue
+                else:
+                    self.warnings.append(
+                        f"{w.date} {w.sport}: unsupported sport for Coros sync"
+                    )
+            except CorosMcpError as exc:
+                # One bad workout must not abort the whole sync.
+                failures += 1
+                last_exc = exc
+                self.warnings.append(f"{w.date} {w.sport}: {exc}")
 
-            if w.sport == "strength":
-                # PRIMARY: user-created library strength workout.
-                scheduled = self._schedule_via_library(w, LIBRARY_SPORT_CODES["strength"])
-                if scheduled:
-                    ids.append(scheduled)
-                    continue
-                self.warnings.append(
-                    f"{w.date} strength: no matching workout in Coros library "
-                    "(create strength workouts in the Coros app to enable scheduling)"
-                )
-                continue
-
-            self.warnings.append(f"{w.date} {w.sport}: unsupported sport for Coros sync")
-
+        # If literally every push failed with a Coros error, it's systemic
+        # (auth/outage) — fail the sync instead of silently marking days done.
+        if attempted and failures == attempted and last_exc:
+            raise last_exc
         return ids

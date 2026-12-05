@@ -22,3 +22,6 @@ mobile/.packages
 Thumbs.db
 .idea/
 .vscode/
+
+# Generated media assets (carousel frames, screenshots, venv)
+media/

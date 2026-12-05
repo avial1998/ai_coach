@@ -38,7 +38,8 @@ cd backend
 | Env var | Purpose |
 |---|---|
 | `DB_URL` | SQLAlchemy URL (`sqlite:///./ai_coach.db`, Postgres-ready) |
-| `AI_PROVIDER` | `ollama` \| `claude` \| `openai` \| `mock` |
+| `AI_PROVIDER` | `ollama` \| `gemini` \| `claude` \| `openai` \| `mock` |
+| `GEMINI_API_KEY` / `GEMINI_MODEL` | Google AI Studio key (free tier) / model, e.g. `gemini-2.5-flash` |
 | `OLLAMA_BASE_URL` / `OLLAMA_MODEL` | Ollama endpoint/model |
 | `COROS_PROVIDER` | `mock` \| `coros` |
 | `COROS_MCP_URL` | Coros MCP endpoint |

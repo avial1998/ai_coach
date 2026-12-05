@@ -77,6 +77,7 @@ class _PlanReviewScreenState extends State<PlanReviewScreen> {
     setState(() {
       _plan = p;
       _scrolledToEnd = false;
+      _busy = false;
       _error = null;
     });
     widget.onPlanUpdated(p);
@@ -177,10 +178,15 @@ class _PlanReviewScreenState extends State<PlanReviewScreen> {
       final updated = Plan.fromJson(
           await widget.api.approvePlan(_plan.id) as Map<String, dynamic>);
       _planReplaced(updated);
-      setState(() {
-        _showSyncPrompt = true;
-        _busy = false;
-      });
+      setState(() => _busy = false);
+      if (updated.status == 'Active') {
+        if (mounted) {
+          showProtoToast(context, 'Synced with Coros. Plan is active.');
+        }
+        widget.onExit();
+      } else {
+        setState(() => _showSyncPrompt = true);
+      }
     } catch (e) {
       setState(() {
         _error = e.toString();
@@ -256,7 +262,7 @@ class _PlanReviewScreenState extends State<PlanReviewScreen> {
                   const SizedBox(height: 4),
                   Text(subtitle,
                       style: const TextStyle(
-                          fontSize: 14, color: AppColors.muted)),
+                          fontSize: 13, color: AppColors.muted)),
                 ],
               ),
             ),
@@ -275,7 +281,16 @@ class _PlanReviewScreenState extends State<PlanReviewScreen> {
               const SizedBox(width: 16),
               Expanded(
                 flex: 10,
-                child: SingleChildScrollView(child: _sidePanel(accent)),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Expanded(
+                      child: SingleChildScrollView(
+                          child: _sideContent(accent)),
+                    ),
+                    _actionBar(accent),
+                  ],
+                ),
               ),
             ],
           )
@@ -283,7 +298,8 @@ class _PlanReviewScreenState extends State<PlanReviewScreen> {
             children: [
               SizedBox(height: 380, child: _planCard(accent)),
               const SizedBox(height: 14),
-              _sidePanel(accent),
+              _sideContent(accent),
+              _actionBar(accent),
             ],
           );
 
@@ -304,17 +320,45 @@ class _PlanReviewScreenState extends State<PlanReviewScreen> {
                   ],
                 );
               }
-              // Narrow: stack like the prototype's mobile media query.
-              return SingleChildScrollView(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    header,
-                    if (strip != null) ...[const SizedBox(height: 10), strip],
-                    const SizedBox(height: 14),
-                    body,
-                  ],
-                ),
+              if (constraints.maxHeight < 700) {
+                // Very short viewport: fall back to page scrolling.
+                return SingleChildScrollView(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      header,
+                      if (strip != null) ...[const SizedBox(height: 10), strip],
+                      const SizedBox(height: 14),
+                      body,
+                    ],
+                  ),
+                );
+              }
+              // Narrow: fit the viewport — the plan scrolls inside its
+              // card and the side panel (comments + Approve) stays visible.
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  header,
+                  if (strip != null) ...[const SizedBox(height: 10), strip],
+                  const SizedBox(height: 14),
+                  Expanded(child: _planCard(accent)),
+                  const SizedBox(height: 14),
+                  SizedBox(
+                    height: (constraints.maxHeight * 0.42)
+                        .clamp(260.0, 480.0),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Expanded(
+                          child: SingleChildScrollView(
+                              child: _sideContent(accent)),
+                        ),
+                        _actionBar(accent),
+                      ],
+                    ),
+                  ),
+                ],
               );
             },
           ),
@@ -449,7 +493,7 @@ class _PlanReviewScreenState extends State<PlanReviewScreen> {
                 ],
                 // Goal footer row
                 Container(
-                  padding: const EdgeInsets.symmetric(vertical: 12),
+                  padding: const EdgeInsets.symmetric(vertical: 8),
                   decoration: const BoxDecoration(
                     border:
                         Border(top: BorderSide(color: AppColors.border)),
@@ -458,18 +502,19 @@ class _PlanReviewScreenState extends State<PlanReviewScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       SizedBox(
-                        width: 70,
+                        width: 60,
                         child: Text('Goal',
                             style: TextStyle(
                                 fontWeight: FontWeight.w800,
-                                color: accent)),
+                                color: accent,
+                                fontSize: 13)),
                       ),
                       Expanded(
                         child: Text(
                           goal == null
                               ? ''
                               : '${_fmtDate(goal.targetDate)} · ${goal.label}',
-                          style: const TextStyle(fontSize: 15),
+                          style: const TextStyle(fontSize: 13),
                         ),
                       ),
                     ],
@@ -485,7 +530,7 @@ class _PlanReviewScreenState extends State<PlanReviewScreen> {
 
   Widget _weekBlock(PlanWeek week, Color accent) {
     return Container(
-      padding: const EdgeInsets.symmetric(vertical: 12),
+      padding: const EdgeInsets.symmetric(vertical: 8),
       decoration: const BoxDecoration(
         border: Border(bottom: BorderSide(color: AppColors.border)),
       ),
@@ -493,12 +538,12 @@ class _PlanReviewScreenState extends State<PlanReviewScreen> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           SizedBox(
-            width: 70,
+            width: 60,
             child: Text('Wk ${week.weekNumber}',
                 style: TextStyle(
                     fontWeight: FontWeight.w800,
                     color: accent,
-                    fontSize: 15)),
+                    fontSize: 13)),
           ),
           Expanded(
             child: Column(
@@ -522,26 +567,26 @@ class _PlanReviewScreenState extends State<PlanReviewScreen> {
         ? w.strength!.focusAreas.join(', ')
         : '${w.intensity[0].toUpperCase()}${w.intensity.substring(1)}';
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 3),
+      padding: const EdgeInsets.symmetric(vertical: 2),
       child: Row(
         children: [
           SizedBox(
-            width: 50,
+            width: 44,
             child: Text(_weekdayOf(w.date),
                 style: const TextStyle(
-                    fontSize: 15, color: AppColors.muted)),
+                    fontSize: 13, color: AppColors.muted)),
           ),
           SizedBox(
-            width: 110,
+            width: 100,
             child: Text(displayType,
                 style: const TextStyle(
-                    fontSize: 15, color: AppColors.text)),
+                    fontSize: 13, color: AppColors.text)),
           ),
           SizedBox(
-            width: 70,
+            width: 60,
             child: Text('${w.duration} min',
                 style: const TextStyle(
-                    fontSize: 15, color: AppColors.muted)),
+                    fontSize: 13, color: AppColors.muted)),
           ),
           Expanded(
             child: Row(
@@ -549,7 +594,7 @@ class _PlanReviewScreenState extends State<PlanReviewScreen> {
                 Flexible(
                   child: Text(detail,
                       style: const TextStyle(
-                          fontSize: 15, color: AppColors.muted),
+                          fontSize: 13, color: AppColors.muted),
                       overflow: TextOverflow.ellipsis),
                 ),
                 if (w.isLongSession) ...[
@@ -573,13 +618,13 @@ class _PlanReviewScreenState extends State<PlanReviewScreen> {
       ),
       child: Text(text,
           style: const TextStyle(
-              fontSize: 11,
+              fontSize: 10,
               fontWeight: FontWeight.w800,
               color: AppColors.cycle)),
     );
   }
 
-  Widget _sidePanel(Color accent) {
+  Widget _sideContent(Color accent) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -589,26 +634,26 @@ class _PlanReviewScreenState extends State<PlanReviewScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               const ProtoLabel('What changed and why'),
-              const SizedBox(height: 10),
+              const SizedBox(height: 8),
               if (_plan.changes.isEmpty)
                 const Text('No changes recorded.',
                     style:
-                        TextStyle(fontSize: 15, color: AppColors.muted)),
+                        TextStyle(fontSize: 13, color: AppColors.muted)),
               for (final c in _plan.changes)
                 Padding(
-                  padding: const EdgeInsets.only(bottom: 14),
+                  padding: const EdgeInsets.only(bottom: 10),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(c.whatChanged,
                           style: const TextStyle(
-                              fontSize: 15,
+                              fontSize: 13,
                               fontWeight: FontWeight.w700,
                               height: 1.4)),
                       const SizedBox(height: 2),
                       Text(c.whyChanged,
                           style: const TextStyle(
-                              fontSize: 14,
+                              fontSize: 12,
                               color: AppColors.muted,
                               height: 1.4)),
                     ],
@@ -628,7 +673,7 @@ class _PlanReviewScreenState extends State<PlanReviewScreen> {
               const SizedBox(height: 8),
               const Text(
                 'Ask for a change, for example "Move long runs to Sunday"',
-                style: TextStyle(fontSize: 14, color: AppColors.muted),
+                style: TextStyle(fontSize: 13, color: AppColors.muted),
               ),
               const SizedBox(height: 8),
               TextField(
@@ -640,55 +685,56 @@ class _PlanReviewScreenState extends State<PlanReviewScreen> {
                   hintText: 'e.g. Move long runs to Sunday',
                 ),
               ),
-              const SizedBox(height: 12),
-              Wrap(
-                spacing: 12,
-                runSpacing: 8,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  ProtoButton(
-                    label: 'Send Comment',
-                    accent: accent,
-                    busy: _busy && _commentCtrl.text.trim().isNotEmpty,
-                    onPressed: _busy ? null : _sendComment,
-                  ),
-                  if (_plan.status == 'Review')
-                    ProtoButton(
-                      label: 'Approve',
-                      primary: true,
-                      accent: accent,
-                      busy: _busy,
-                      onPressed:
-                          (_busy || !_scrolledToEnd) ? null : _approve,
-                    )
-                  else if (_plan.status == 'Approved')
-                    ProtoButton(
-                      label: 'Sync with Coros',
-                      primary: true,
-                      accent: accent,
-                      busy: _busy,
-                      onPressed: _busy ? null : _sync,
-                    )
-                  else
-                    ProtoChip('${_plan.status} ✓', accent: accent),
-                ],
-              ),
-              if (_plan.status == 'Review' && !_scrolledToEnd)
-                const Padding(
-                  padding: EdgeInsets.only(top: 10),
-                  child: Text('Scroll to the end of the plan to unlock Approve.',
-                      style: TextStyle(
-                          fontSize: 13, color: AppColors.muted)),
-                ),
-              if (_error != null) ...[
-                const SizedBox(height: 10),
-                Text(_error!,
-                    style: const TextStyle(
-                        color: Colors.redAccent, fontSize: 13)),
-              ],
             ],
           ),
         ),
+      ],
+    );
+  }
+
+  // Pinned footer — Send Comment / Approve / Sync always visible.
+  Widget _actionBar(Color accent) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const SizedBox(height: 14),
+        Wrap(
+          spacing: 12,
+          runSpacing: 8,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            ProtoButton(
+              label: 'Send Comment',
+              accent: accent,
+              busy: _busy && _commentCtrl.text.trim().isNotEmpty,
+              onPressed: _busy ? null : _sendComment,
+            ),
+            if (_plan.status == 'Review')
+              ProtoButton(
+                label: 'Approve',
+                primary: true,
+                accent: accent,
+                busy: _busy,
+                onPressed: _busy ? null : _approve,
+              )
+            else if (_plan.status == 'Approved')
+              ProtoButton(
+                label: 'Sync with Coros',
+                primary: true,
+                accent: accent,
+                busy: _busy,
+                onPressed: _busy ? null : _sync,
+              )
+            else
+              ProtoChip('${_plan.status} ✓', accent: accent),
+          ],
+        ),
+        if (_error != null) ...[
+          const SizedBox(height: 10),
+          Text(_error!,
+              style: const TextStyle(
+                  color: Colors.redAccent, fontSize: 13)),
+        ],
       ],
     );
   }

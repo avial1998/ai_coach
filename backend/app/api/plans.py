@@ -1,8 +1,12 @@
+import logging
+
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
 from app.core.db import get_db
 from app.modules.planning import schemas, service
+
+log = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/plans", tags=["plans"])
 
@@ -40,6 +44,12 @@ def add_comment(plan_id: int, data: schemas.CommentIn, db: Session = Depends(get
 def approve_plan(plan_id: int, db: Session = Depends(get_db)):
     plan = service.get_plan(db, plan_id)
     plan = service.approve_plan(db, plan)
+    # Auto-push to Coros so the training calendar updates on approval.
+    # On failure the plan stays Approved and the client can retry /sync.
+    try:
+        plan = service.sync_plan(db, plan)
+    except HTTPException as exc:
+        log.warning("Auto-sync after approve failed for plan %s: %s", plan_id, exc.detail)
     return service.serialize_plan(db, plan)
 
 

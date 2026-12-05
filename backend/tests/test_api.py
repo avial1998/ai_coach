@@ -117,9 +117,11 @@ def test_plan_lifecycle(client, seeded):
     assert r.status_code == 201
     assert r.json()["version"] == 2
 
+    # Approve auto-syncs to the provider; with the mock provider the plan
+    # goes straight to Active. /sync remains for Active-plan re-syncs.
     r = client.post(f"/plans/{plan['id']}/approve")
     assert r.status_code == 200
-    assert r.json()["status"] == "Approved"
+    assert r.json()["status"] == "Active"
 
     r = client.post(f"/plans/{plan['id']}/sync")
     assert r.status_code == 200

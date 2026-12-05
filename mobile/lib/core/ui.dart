@@ -3,21 +3,19 @@ import 'package:flutter/material.dart';
 import 'theme.dart';
 
 /// Page container matching the prototype `.wrap`:
-/// max-width 1180px, centered, padding 20/28/40.
+/// fluid width, padding 16/24/28 (14 on narrow screens).
 class ProtoWrap extends StatelessWidget {
   const ProtoWrap({super.key, required this.child});
   final Widget child;
 
   @override
   Widget build(BuildContext context) {
-    return Center(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 1180),
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(28, 20, 28, 40),
-          child: child,
-        ),
-      ),
+    final wide = MediaQuery.of(context).size.width >= 820;
+    return Padding(
+      padding: wide
+          ? const EdgeInsets.fromLTRB(24, 16, 24, 28)
+          : const EdgeInsets.all(14),
+      child: child,
     );
   }
 }
@@ -32,16 +30,16 @@ class ProtoLabel extends StatelessWidget {
     return Text(
       text.toUpperCase(),
       style: const TextStyle(
-        fontSize: 12,
+        fontSize: 11,
         fontWeight: FontWeight.w800,
-        letterSpacing: 1.7,
+        letterSpacing: 1.5,
         color: AppColors.muted,
       ),
     );
   }
 }
 
-/// Prototype `.card` — surface1, 16px radius, 1.5px border, 22px padding.
+/// Prototype `.card` — surface1, 16px radius, 1.5px border, 16/20 padding.
 class ProtoCard extends StatelessWidget {
   const ProtoCard({super.key, required this.child, this.padding});
   final Widget child;
@@ -55,13 +53,14 @@ class ProtoCard extends StatelessWidget {
         borderRadius: BorderRadius.circular(16),
         border: Border.all(color: AppColors.border, width: 1.5),
       ),
-      padding: padding ?? const EdgeInsets.all(22),
+      padding: padding ?? const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
       child: child,
     );
   }
 }
 
-/// Prototype `.btn` / `.btn.p` — accent-outlined or accent-tinted button.
+/// Prototype `.btn` / `.btn.p` — tinted accent button, or solid accent
+/// with dark text for the primary action.
 class ProtoButton extends StatelessWidget {
   const ProtoButton({
     super.key,
@@ -84,37 +83,44 @@ class ProtoButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = accent ?? AppColors.run;
     final enabled = onPressed != null && !busy;
-    final child = busy
-        ? SizedBox(
+    // Busy buttons stay full-strength so the spinner + label stay visible.
+    final fg = (enabled || busy)
+        ? (primary ? AppColors.bg : c)
+        : c.withValues(alpha: 0.4);
+    final child = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (busy) ...[
+          SizedBox(
             width: 16,
             height: 16,
-            child: CircularProgressIndicator(
-              strokeWidth: 2,
-              color: primary ? c : c,
-            ),
-          )
-        : Text(label);
+            child: CircularProgressIndicator(strokeWidth: 2, color: fg),
+          ),
+          const SizedBox(width: 10),
+        ],
+        Flexible(child: Text(label)),
+      ],
+    );
 
     Widget btn = InkWell(
       borderRadius: BorderRadius.circular(12),
       onTap: enabled ? onPressed : null,
       child: Container(
-        constraints: const BoxConstraints(minHeight: 46),
-        padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 10),
+        constraints: const BoxConstraints(minHeight: 42),
+        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
         decoration: BoxDecoration(
-          color: primary ? c.withValues(alpha: 0.18) : Colors.transparent,
+          color: primary ? c : c.withValues(alpha: 0.18),
           border: Border.all(color: c, width: 1.5),
           borderRadius: BorderRadius.circular(12),
         ),
         child: DefaultTextStyle(
           style: TextStyle(
-            fontSize: 15,
+            fontSize: 14,
             fontWeight: FontWeight.w800,
-            color: enabled ? c : c.withValues(alpha: 0.4),
+            color: fg,
           ),
           child: IconTheme(
-            data: IconThemeData(
-                color: enabled ? c : c.withValues(alpha: 0.4), size: 18),
+            data: IconThemeData(color: fg, size: 18),
             child: child,
           ),
         ),
@@ -176,8 +182,8 @@ class ProtoToggle extends StatelessWidget {
       borderRadius: BorderRadius.circular(10),
       onTap: enabled ? onTap : null,
       child: Container(
-        constraints: const BoxConstraints(minHeight: 40),
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        constraints: const BoxConstraints(minHeight: 34),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
         decoration: BoxDecoration(
           color: selected ? c.withValues(alpha: 0.10) : Colors.transparent,
           border: Border.all(
@@ -189,7 +195,7 @@ class ProtoToggle extends StatelessWidget {
         child: Text(
           label,
           style: TextStyle(
-            fontSize: 13,
+            fontSize: 12,
             fontWeight: FontWeight.w600,
             color: enabled
                 ? (selected ? c : AppColors.muted)
@@ -222,7 +228,7 @@ class ProtoBanner extends StatelessWidget {
     return CustomPaint(
       painter: _DashedRRectPainter(color: c),
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
         decoration: BoxDecoration(
           color: AppColors.surface1,
           borderRadius: BorderRadius.circular(14),
@@ -232,7 +238,7 @@ class ProtoBanner extends StatelessWidget {
             Expanded(
               child: Text(
                 message,
-                style: const TextStyle(fontSize: 15, height: 1.4),
+                style: const TextStyle(fontSize: 14, height: 1.4),
               ),
             ),
             const SizedBox(width: 16),

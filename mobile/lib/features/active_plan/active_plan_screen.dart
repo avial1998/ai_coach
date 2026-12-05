@@ -133,13 +133,13 @@ class ActivePlanScreen extends StatelessWidget {
                   ProtoButton(
                     label: 'Setup',
                     onPressed: onSetup,
-                    accent: AppColors.muted,
+                    accent: accent,
                   ),
                   const SizedBox(width: 12),
                   ProtoChip(chipText, accent: accent),
                 ],
               ),
-              const SizedBox(height: 18),
+              const SizedBox(height: 14),
 
               // .strip — goal cards, one per sport
               Row(
@@ -151,7 +151,7 @@ class ActivePlanScreen extends StatelessWidget {
                   ],
                 ],
               ),
-              const SizedBox(height: 18),
+              const SizedBox(height: 12),
 
               // .banner — plan update recommendation
               if (h.planUpdateRecommended) ...[
@@ -165,34 +165,34 @@ class ActivePlanScreen extends StatelessWidget {
                       ? () {}
                       : onReviewProposedPlan,
                 ),
-                const SizedBox(height: 18),
+                const SizedBox(height: 12),
               ],
 
               // .body — hero + recovery/next cards
               ProtoCard(
-                padding: const EdgeInsets.all(22),
+                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     const ProtoLabel('Your coach'),
-                    const SizedBox(height: 10),
+                    const SizedBox(height: 8),
                     Text(
                       h.coachMessage.isEmpty
                           ? 'Tap "Analyze My Workout" to get coaching.'
                           : h.coachMessage,
                       style: const TextStyle(
-                        fontSize: 40,
-                        height: 1.1,
+                        fontSize: 26,
+                        height: 1.15,
                         fontWeight: FontWeight.w600,
                       ),
                     ),
                     if (h.coachSubMessage.isNotEmpty) ...[
-                      const SizedBox(height: 12),
+                      const SizedBox(height: 8),
                       Text(
                         h.coachSubMessage,
                         style: const TextStyle(
-                          fontSize: 20,
-                          height: 1.45,
+                          fontSize: 15,
+                          height: 1.4,
                           color: AppColors.muted,
                         ),
                       ),
@@ -200,7 +200,7 @@ class ActivePlanScreen extends StatelessWidget {
                   ],
                 ),
               ),
-              const SizedBox(height: 14),
+              const SizedBox(height: 10),
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -210,13 +210,13 @@ class ActivePlanScreen extends StatelessWidget {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           const ProtoLabel('Recovery'),
-                          const SizedBox(height: 6),
+                          const SizedBox(height: 8),
                           Text(
                             h.recoveryRecommendation.isEmpty
                                 ? '—'
                                 : h.recoveryRecommendation,
                             style: TextStyle(
-                              fontSize: 26,
+                              fontSize: 22,
                               fontWeight: FontWeight.w800,
                               color: accent,
                             ),
@@ -232,7 +232,7 @@ class ActivePlanScreen extends StatelessWidget {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           const ProtoLabel('Next workout'),
-                          const SizedBox(height: 6),
+                          const SizedBox(height: 8),
                           _nextWorkout(h, accent),
                         ],
                       ),
@@ -240,7 +240,7 @@ class ActivePlanScreen extends StatelessWidget {
                   ),
                 ],
               ),
-              const SizedBox(height: 14),
+              const SizedBox(height: 12),
 
               // .btns
               Wrap(
@@ -296,7 +296,7 @@ class ActivePlanScreen extends StatelessWidget {
       onTap: () => onSelectSport(g.sport),
       child: Container(
         constraints: const BoxConstraints(minHeight: 44),
-        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
         decoration: BoxDecoration(
           color: selected
               ? accent.withValues(alpha: 0.10)
@@ -315,36 +315,36 @@ class ActivePlanScreen extends StatelessWidget {
                 Text(
                   AppColors.sportLabel(g.sport).toUpperCase(),
                   style: TextStyle(
-                    fontSize: 12,
+                    fontSize: 11,
                     fontWeight: FontWeight.w800,
-                    letterSpacing: 1.4,
+                    letterSpacing: 1.3,
                     color: accent,
                   ),
                 ),
-                const SizedBox(height: 6),
+                const SizedBox(height: 3),
                 Text(
                   g.label,
                   style: const TextStyle(
-                    fontSize: 19,
+                    fontSize: 16,
                     fontWeight: FontWeight.w700,
                     color: AppColors.text,
                   ),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
-                const SizedBox(height: 2),
+                const SizedBox(height: 1),
                 Text(
                   _fmtDate(g.targetDate),
                   style: const TextStyle(
-                    fontSize: 13,
+                    fontSize: 12,
                     color: AppColors.muted,
                   ),
                 ),
-                const SizedBox(height: 10),
+                const SizedBox(height: 6),
                 Text(
                   g.status,
                   style: TextStyle(
-                    fontSize: 12,
+                    fontSize: 11,
                     fontWeight: FontWeight.w700,
                     color: accent,
                   ),
@@ -374,7 +374,7 @@ class ActivePlanScreen extends StatelessWidget {
     if (h.nextWorkouts.isEmpty) {
       return const Text(
         'Rest day',
-        style: TextStyle(fontSize: 26, fontWeight: FontWeight.w800),
+        style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800),
       );
     }
     final w = h.nextWorkouts.first;
@@ -387,13 +387,13 @@ class ActivePlanScreen extends StatelessWidget {
       children: [
         Text(
           '${w.duration} min ${typeLabel[0].toUpperCase()}${typeLabel.substring(1)}',
-          style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w800),
+          style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800),
         ),
         const SizedBox(height: 2),
         Text(
           '${w.intensity[0].toUpperCase()}${w.intensity.substring(1)} effort'
           '${weekday.isEmpty ? '' : ' · $weekday'}',
-          style: const TextStyle(fontSize: 14, color: AppColors.muted),
+          style: const TextStyle(fontSize: 13, color: AppColors.muted),
         ),
       ],
     );

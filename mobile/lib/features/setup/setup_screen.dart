@@ -233,68 +233,66 @@ class _SetupScreenState extends State<SetupScreen> {
             ],
           );
 
+    // Whole screen scrolls as one page — no fixed bottom section.
     return ProtoWrap(
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
-                children: [
-                  InkWell(
-                    onTap: widget.onDone,
-                    child: const Padding(
-                      padding: EdgeInsets.symmetric(vertical: 10),
-                      child: Text('← Back to home',
-                          style: TextStyle(
-                              color: AppColors.muted, fontSize: 14)),
-                    ),
+      child: SingleChildScrollView(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                InkWell(
+                  onTap: widget.onDone,
+                  child: const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 10),
+                    child: Text('← Back to home',
+                        style: TextStyle(
+                            color: AppColors.muted, fontSize: 14)),
                   ),
-                  const SizedBox(width: 8),
-                  const Text('Setup',
-                      style: TextStyle(
-                          fontSize: 26, fontWeight: FontWeight.w800)),
-                ],
-              ),
-              const SizedBox(height: 14),
-
-              // Goals — one compact card per sport, side by side
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  for (var i = 0; i < _sports.length; i++) ...[
-                    if (i > 0) const SizedBox(width: 14),
-                    Expanded(
-                        child: _goalEditor(_sports[i].$1, _sports[i].$2)),
-                  ],
-                ],
-              ),
-              const SizedBox(height: 14),
-
-              // .sg grid — fits remaining height; scrolls only if cramped
-              Expanded(child: SingleChildScrollView(child: grid)),
-              const SizedBox(height: 14),
-
-              _twoWorkoutsCard(),
-              const SizedBox(height: 14),
-
-              if (_error != null)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 8),
-                  child: Text(_error!,
-                      style: const TextStyle(color: Colors.redAccent)),
                 ),
-              ProtoButton(
-                label: 'Save and regenerate plan',
-                primary: true,
-                accent: AppColors.run,
-                busy: _saving,
-                expand: true,
-                onPressed: _saving ? null : _savePreferences,
+                const SizedBox(width: 8),
+                const Text('Setup',
+                    style: TextStyle(
+                        fontSize: 26, fontWeight: FontWeight.w800)),
+              ],
+            ),
+            const SizedBox(height: 14),
+
+            // Goals — one compact card per sport, side by side
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                for (var i = 0; i < _sports.length; i++) ...[
+                  if (i > 0) const SizedBox(width: 14),
+                  Expanded(
+                      child: _goalEditor(_sports[i].$1, _sports[i].$2)),
+                ],
+              ],
+            ),
+            const SizedBox(height: 14),
+
+            grid,
+            const SizedBox(height: 14),
+
+            _twoWorkoutsCard(),
+            const SizedBox(height: 14),
+
+            if (_error != null)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Text(_error!,
+                    style: const TextStyle(color: Colors.redAccent)),
               ),
-            ],
-          );
-        },
+            ProtoButton(
+              label: 'Save and regenerate plan',
+              primary: true,
+              accent: AppColors.run,
+              busy: _saving,
+              expand: true,
+              onPressed: _saving ? null : _savePreferences,
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -305,7 +303,7 @@ class _SetupScreenState extends State<SetupScreen> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           ProtoLabel(label),
-          const SizedBox(height: 10),
+          const SizedBox(height: 8),
           ...children,
         ],
       ),

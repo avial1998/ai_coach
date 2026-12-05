@@ -26,7 +26,9 @@ from app.core.repositories import (
 from app.integrations.fitness import FitnessProvider
 from app.integrations.provider import get_ai_service, get_fitness_provider
 from app.modules.assessment import service as assessment_service
+from app.modules.preferences import schemas as pref_schemas
 from app.modules.preferences import service as prefs_service
+from app.modules.preferences.schemas import WEEKDAY_NAMES
 from app.modules.planning import schemas, validation
 
 log = logging.getLogger(__name__)
@@ -39,6 +41,66 @@ def _preferences_context(db: Session) -> dict[str, Any]:
         "strength": {"environments": prefs_service.get_strength(db)},
         "multi_workout": prefs_service.get_multi_workout_config(db),
     }
+
+
+def _apply_preference_updates(db: Session, updates: Any) -> dict[str, Any]:
+    """Apply AI-proposed availability/long-session changes from a plan
+    comment. Returns refreshed preferences context. Invalid entries are
+    ignored rather than failing the revision."""
+    prefs = _preferences_context(db)
+    if not isinstance(updates, dict):
+        return prefs
+
+    avail_update = updates.get("availability")
+    if isinstance(avail_update, dict) and avail_update:
+        merged = dict(prefs["availability"])
+        changed = False
+        for activity, days in avail_update.items():
+            if activity not in merged or not isinstance(days, list):
+                continue
+            clean = [d for d in days if d in WEEKDAY_NAMES]
+            if clean != merged[activity]:
+                merged[activity] = clean
+                changed = True
+        if changed:
+            prefs_service.set_availability(
+                db, pref_schemas.AvailabilityIn(availability=merged)
+            )
+
+    longs_update = updates.get("long_sessions")
+    if isinstance(longs_update, dict) and longs_update:
+        current = prefs_service.get_long_sessions(db)
+        changed = False
+        for activity, day in longs_update.items():
+            if activity not in current:
+                continue
+            if day is not None and day not in WEEKDAY_NAMES:
+                continue
+            avail_days = prefs_service.get_availability(db).get(activity, [])
+            if day is not None and day not in avail_days:
+                continue
+            if current.get(activity) != day:
+                current[activity] = day
+                changed = True
+        if changed:
+            prefs_service.set_long_sessions(
+                db, pref_schemas.LongSessionsIn(long_sessions=current)
+            )
+
+    return _preferences_context(db)
+
+
+def _workout_signature(payload: dict[str, Any]) -> list[tuple]:
+    """Comparable signature of a plan payload's workouts — used to detect
+    when constraint repair undid every AI-proposed change."""
+    sig = []
+    for week in payload.get("weeks", []):
+        for w in week.get("workouts", []):
+            sig.append((
+                w.get("date"), w.get("type"), w.get("duration"),
+                w.get("intensity"), bool(w.get("is_long_session")),
+            ))
+    return sorted(sig)
 
 
 def _plan_to_payload(plan: models.Plan) -> dict[str, Any]:
@@ -401,6 +463,10 @@ def add_comment(db: Session, plan: models.Plan, comment: str) -> models.Plan:
     except Exception as exc:
         raise HTTPException(status_code=502, detail=f"AI plan revision failed: {exc}")
 
+    # A comment like "move long rides to Saturday" may require preference
+    # changes — apply them first so repair/validation see the new rules.
+    prefs = _apply_preference_updates(db, result.get("preference_updates"))
+
     new_payload = _repair_payload(
         result.get("plan", _plan_to_payload(plan)),
         prefs,
@@ -409,13 +475,25 @@ def add_comment(db: Session, plan: models.Plan, comment: str) -> models.Plan:
     )
     _validate_or_raise(new_payload, prefs, dt.date.today(), goal.target_date)
 
+    what_changed = result.get("what_changed", "Plan revised per your comment.")
+    why_changed = result.get("why_changed", "Based on your feedback.")
+    if _workout_signature(new_payload) == _workout_signature(_plan_to_payload(plan)):
+        # Repair snapped every AI change back to a legal slot — the schedule
+        # is identical, so don't claim a change that didn't happen.
+        what_changed = "Schedule unchanged."
+        why_changed = (
+            "Your requested change conflicts with your availability or "
+            "long-session day settings, so the plan stayed the same. "
+            "Update Setup to allow it."
+        )
+
     return _persist_plan(
         db,
         goal=goal,
         payload=new_payload,
         status=PlanStatus.review.value,
-        what_changed=result.get("what_changed", "Plan revised per your comment."),
-        why_changed=result.get("why_changed", "Based on your feedback."),
+        what_changed=what_changed,
+        why_changed=why_changed,
     )
 
 
@@ -518,12 +596,20 @@ def sync_plan(db: Session, plan: models.Plan) -> models.Plan:
             last = _all_workouts(plan)[-1].date
             plan.synced_until = last
         else:
-            # Rolling scheduled-workout sync: each call pushes the next
-            # window of not-yet-synced workouts (today..+90d).
+            # Rolling scheduled-workout sync, pushed day by day: commit
+            # synced_until after each date so a mid-sync failure never
+            # re-pushes days already on the Coros calendar.
             window_start = plan.synced_until or (today - dt.timedelta(days=1))
             pushes = _scheduled_pushes(plan, window_start, horizon)
-            provider.schedule_workouts(pushes)
-            warnings = getattr(provider, "warnings", None) or []
+            by_date: dict[dt.date, list] = {}
+            for p in pushes:
+                by_date.setdefault(p.date, []).append(p)
+            warnings: list[str] = []
+            for d in sorted(by_date):
+                provider.schedule_workouts(by_date[d])
+                warnings.extend(getattr(provider, "warnings", None) or [])
+                plan.synced_until = d
+                db.commit()
             for warning in warnings:
                 log.warning("Coros sync warning (plan %s): %s", plan.id, warning)
             plan.synced_until = horizon

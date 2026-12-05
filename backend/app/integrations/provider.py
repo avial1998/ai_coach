@@ -17,9 +17,7 @@ def get_fitness_provider() -> FitnessProvider:
     if provider == "coros":
         from app.integrations.coros.mcp_adapter import CorosMcpAdapter
 
-        import os
-
-        return CorosMcpAdapter(token=os.environ.get("COROS_MCP_TOKEN"))
+        return CorosMcpAdapter(token=settings.coros_mcp_token or None)
     raise ValueError(f"Unknown fitness provider: {provider}")
 
 
@@ -34,6 +32,10 @@ def get_ai_service():
         from app.ai.ollama import OllamaAIService
 
         return OllamaAIService()
+    if provider == "gemini":
+        from app.ai.gemini import GeminiAIService
+
+        return GeminiAIService()
     if provider in ("claude", "openai"):
         from app.ai.stubs import UnimplementedAIService
 
