@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "coros": {
+      "url": "https://mcpus.coros.com/mcp",
+      "transport": "http"
+    }
+  }
+}
