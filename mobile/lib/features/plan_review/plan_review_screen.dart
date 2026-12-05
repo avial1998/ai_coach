@@ -28,8 +28,53 @@ class _PlanReviewScreenState extends State<PlanReviewScreen> {
   bool _busy = false;
   String? _error;
   bool _showSyncPrompt = false;
+  List<Goal> _goals = [];
+  bool _loadingGoalPlan = false;
 
   static const _weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+
+  @override
+  void initState() {
+    super.initState();
+    _loadGoals();
+  }
+
+  Future<void> _loadGoals() async {
+    try {
+      final list = await widget.api.listGoals();
+      if (!mounted) return;
+      setState(() {
+        _goals = list
+            .map((g) => Goal.fromJson(g as Map<String, dynamic>))
+            .toList();
+      });
+    } catch (_) {
+      // Goal strip is best-effort; review still works without it.
+    }
+  }
+
+  Future<void> _openGoalPlan(Goal goal) async {
+    if (goal.id == _plan.goalId || _loadingGoalPlan) return;
+    setState(() => _loadingGoalPlan = true);
+    try {
+      final plan = Plan.fromJson(
+          await widget.api.getLatestPlan(goal.id) as Map<String, dynamic>);
+      setState(() {
+        _plan = plan;
+        _showSyncPrompt = false;
+        _error = null;
+      });
+      widget.onPlanUpdated(plan);
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text('No plan yet for ${AppColors.sportLabel(goal.sport)}'),
+        ));
+      }
+    } finally {
+      if (mounted) setState(() => _loadingGoalPlan = false);
+    }
+  }
 
   String _weekdayOf(String isoDate) {
     final d = DateTime.parse(isoDate);
@@ -119,9 +164,7 @@ class _PlanReviewScreenState extends State<PlanReviewScreen> {
     final accent = AppColors.sportAccent(_sportOfPlan());
     final wide = MediaQuery.of(context).size.width >= 900;
 
-    return Stack(
-      children: [
-        ListView(
+    final scroll = ListView(
           padding: const EdgeInsets.all(16),
           children: [
             TextButton.icon(
@@ -187,7 +230,20 @@ class _PlanReviewScreenState extends State<PlanReviewScreen> {
                     ],
                   ),
           ],
-        ),
+        );
+
+    return Stack(
+      children: [
+        // Persistent goal strip on wide layouts — always visible, one card
+        // per sport; tap to switch the plan under review.
+        wide && _goals.isNotEmpty
+            ? Column(
+                children: [
+                  _goalStrip(),
+                  Expanded(child: scroll),
+                ],
+              )
+            : scroll,
 
         // Sync prompt modal
         if (_showSyncPrompt)
@@ -229,6 +285,82 @@ class _PlanReviewScreenState extends State<PlanReviewScreen> {
             ),
           ),
       ],
+    );
+  }
+
+  Widget _goalStrip() {
+    return Container(
+      width: double.infinity,
+      color: AppColors.surface1,
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+      child: Row(
+        children: [
+          const Padding(
+            padding: EdgeInsets.only(right: 12),
+            child: Text('GOALS',
+                style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 1.1,
+                    color: AppColors.muted)),
+          ),
+          Expanded(
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  for (final g in _goals) _goalCard(g),
+                ],
+              ),
+            ),
+          ),
+          if (_loadingGoalPlan)
+            const Padding(
+              padding: EdgeInsets.only(left: 8),
+              child: SizedBox(
+                  width: 14,
+                  height: 14,
+                  child: CircularProgressIndicator(strokeWidth: 2)),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _goalCard(Goal g) {
+    final selected = g.id == _plan.goalId;
+    final accent = AppColors.sportAccent(g.sport);
+    return Padding(
+      padding: const EdgeInsets.only(right: 10),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: () => _openGoalPlan(g),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          decoration: BoxDecoration(
+            color: selected ? accent.withValues(alpha: 0.12) : AppColors.surface2,
+            border: Border.all(
+                color: selected ? accent : AppColors.border,
+                width: selected ? 1.5 : 1),
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(AppColors.sportLabel(g.sport),
+                  style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w800,
+                      color: accent)),
+              const SizedBox(height: 2),
+              Text(g.label,
+                  style: const TextStyle(fontSize: 12, color: AppColors.text)),
+              Text('by ${g.targetDate}',
+                  style: const TextStyle(fontSize: 11, color: AppColors.muted)),
+            ],
+          ),
+        ),
+      ),
     );
   }
 

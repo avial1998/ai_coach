@@ -73,6 +73,8 @@ class ApiClient {
   Future<dynamic> generatePlan(int goalId) =>
       post('/plans/generate', {'goal_id': goalId});
   Future<dynamic> getPlan(int id) => get('/plans/$id');
+  Future<dynamic> getLatestPlan(int goalId) =>
+      get('/plans/latest?goal_id=$goalId');
   Future<dynamic> commentOnPlan(int id, String comment) =>
       post('/plans/$id/comments', {'comment': comment});
   Future<dynamic> approvePlan(int id) => post('/plans/$id/approve');

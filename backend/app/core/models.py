@@ -93,6 +93,10 @@ class Plan(Base):
     version: Mapped[int] = mapped_column(Integer, default=1)
     status: Mapped[str] = mapped_column(String(16), default=PlanStatus.draft.value)
     provider_plan_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    # Rolling-sync watermark: workouts with date <= synced_until are already
+    # pushed to Coros. Coros scheduled workouts are limited to today..+90d,
+    # so long plans sync in rolling windows.
+    synced_until: Mapped[dt.date | None] = mapped_column(Date, nullable=True)
     created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 

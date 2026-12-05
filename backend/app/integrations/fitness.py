@@ -13,10 +13,13 @@ from pydantic import BaseModel
 
 class ActivityRecord(BaseModel):
     activity_id: str
-    sport: str  # run | cycle | swim
+    sport: str  # run | cycle | swim | strength | other
     date: dt.date
     duration_minutes: int | None = None
     distance_km: float | None = None
+    # Provider-native identifiers (Coros: LabelId + numeric SportType).
+    label_id: str | None = None
+    sport_type_code: int | None = None
     payload: dict[str, Any] = {}
 
 
@@ -39,6 +42,9 @@ class ScheduledWorkoutPush(BaseModel):
     sport: str
     duration_minutes: int
     label: str | None = None
+    # Hints used to match user-created library workouts (swim/strength).
+    purpose: str | None = None
+    focus_areas: list[str] = []
     payload: dict[str, Any] = {}
 
 
@@ -52,7 +58,7 @@ class FitnessProvider(ABC):
         """Provider fitness assessment for a sport, if available."""
 
     @abstractmethod
-    def get_athlete_feedback(self, activity_id: str) -> AthleteFeedbackItem | None:
+    def get_athlete_feedback(self, activity: ActivityRecord) -> AthleteFeedbackItem | None:
         """Notes / perceived effort for a synced activity."""
 
     @abstractmethod

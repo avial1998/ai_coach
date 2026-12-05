@@ -208,6 +208,14 @@ class PlanRepository:
             select(models.Plan).where(models.Plan.status == "Active").order_by(models.Plan.updated_at.desc())
         )
 
+    def latest_for_goal(self, goal_id: int) -> models.Plan | None:
+        return self.db.scalar(
+            select(models.Plan)
+            .where(models.Plan.goal_id == goal_id)
+            .order_by(models.Plan.version.desc())
+            .limit(1)
+        )
+
     def next_version_for_goal(self, goal_id: int) -> int:
         latest = self.db.scalar(
             select(models.Plan)

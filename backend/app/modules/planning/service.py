@@ -5,6 +5,7 @@ No plan becomes active without approval; no silent modifications.
 """
 
 import datetime as dt
+import logging
 from typing import Any
 
 from fastapi import HTTPException
@@ -27,6 +28,8 @@ from app.integrations.provider import get_ai_service, get_fitness_provider
 from app.modules.assessment import service as assessment_service
 from app.modules.preferences import service as prefs_service
 from app.modules.planning import schemas, validation
+
+log = logging.getLogger(__name__)
 
 
 def _preferences_context(db: Session) -> dict[str, Any]:
@@ -235,6 +238,8 @@ def serialize_plan(db: Session, plan: models.Plan) -> dict[str, Any]:
         "goal_id": plan.goal_id,
         "version": plan.version,
         "status": plan.status,
+        "provider_plan_id": plan.provider_plan_id,
+        "synced_until": plan.synced_until,
         "created_at": plan.created_at,
         "updated_at": plan.updated_at,
         "weeks": weeks,
@@ -297,48 +302,107 @@ def approve_plan(db: Session, plan: models.Plan) -> models.Plan:
     return plan
 
 
+# Workout types expressible as Coros training-plan courses
+# (createTrainingPlan sportTypes: 1=run, 2=cycle, 4=rest, 5=trail).
+_TRAINING_PLAN_SPORTS = {"run", "cycle"}
+
+
+def _all_workouts(plan: models.Plan) -> list[models.Workout]:
+    return sorted(
+        (w for week in plan.weeks for w in week.workouts),
+        key=lambda w: (w.date, w.sequence_no),
+    )
+
+
+def _fits_single_training_plan(plan: models.Plan, today: dt.date) -> bool:
+    """True when the whole plan can be pushed as ONE Coros training plan:
+    every workout is run/cycle, the span is 4-16 natural weeks, and the
+    start date is inside Coros's today..+14d window. Otherwise the plan
+    syncs as individual scheduled workouts (rolling 90-day window)."""
+    workouts = _all_workouts(plan)
+    if not workouts:
+        return False
+    if any(w.type not in _TRAINING_PLAN_SPORTS for w in workouts):
+        return False
+    start, last = workouts[0].date, workouts[-1].date
+    if start < today or start > today + dt.timedelta(days=14):
+        return False
+    end_sunday = last + dt.timedelta(days=(6 - last.weekday()))
+    total_weeks = (end_sunday - start).days // 7 + 1
+    return 4 <= total_weeks <= 16
+
+
+def _scheduled_pushes(
+    plan: models.Plan, window_start: dt.date, horizon: dt.date
+) -> list:
+    from app.integrations.fitness import ScheduledWorkoutPush
+
+    pushes = []
+    for w in _all_workouts(plan):
+        if w.date <= window_start or w.date > horizon:
+            continue
+        if w.type == "strength" and w.strength_details:
+            label = f"Strength: {w.strength_details.purpose}"
+            purpose = w.strength_details.purpose
+            focus = list(w.strength_details.focus_areas or [])
+        else:
+            label = None
+            purpose = f"{w.intensity} {w.type} session"
+            focus = []
+        pushes.append(
+            ScheduledWorkoutPush(
+                date=w.date,
+                sport=w.type,
+                duration_minutes=w.duration,
+                label=label,
+                purpose=purpose,
+                focus_areas=focus,
+                payload={"intensity": w.intensity},
+            )
+        )
+    return pushes
+
+
 def sync_plan(db: Session, plan: models.Plan) -> models.Plan:
-    """Approved -> push to Coros -> Synced -> Active. Failure keeps Approved."""
-    if plan.status != PlanStatus.approved.value:
-        raise HTTPException(status_code=409, detail=f"Plan in status {plan.status} cannot be synced")
+    """Approved -> push to Coros -> Active. Active plans may re-sync to
+    extend the rolling 90-day scheduled-workout window. Failure keeps the
+    plan in its current status so retry is always allowed."""
+    if plan.status not in (PlanStatus.approved.value, PlanStatus.active.value):
+        raise HTTPException(
+            status_code=409, detail=f"Plan in status {plan.status} cannot be synced"
+        )
 
     goal = GoalRepository(db).get(plan.goal_id)
     provider = get_fitness_provider()
-    payload = {
-        "goal": goal.sport,
-        "version": plan.version,
-        "weeks": _plan_to_payload(plan)["weeks"],
-    }
+    today = dt.date.today()
+    horizon = today + dt.timedelta(days=90)  # Coros scheduled window
+
     try:
-        provider_plan_id = provider.push_plan(payload)
-        plan.provider_plan_id = provider_plan_id
-
-        from app.integrations.fitness import ScheduledWorkoutPush
-
-        today = dt.date.today()
-        horizon = today + dt.timedelta(days=90)  # Coros scheduled window
-        pushes = []
-        for week in plan.weeks:
-            for w in week.workouts:
-                if w.date < today or w.date > horizon:
-                    continue
-                pushes.append(
-                    ScheduledWorkoutPush(
-                        date=w.date,
-                        sport=w.type,
-                        duration_minutes=w.duration,
-                        label=(
-                            f"Strength: {w.strength_details.purpose}"
-                            if w.type == "strength" and w.strength_details
-                            else None
-                        ),
-                    )
-                )
-        # Two workouts on one date are pushed as separate entries (handled
-        # naturally since each Workout row becomes its own push).
-        provider.schedule_workouts(pushes)
+        if plan.status == PlanStatus.approved.value and _fits_single_training_plan(
+            plan, today
+        ):
+            # Whole plan expressible as one Coros training plan (run/cycle,
+            # 4-16 weeks). Covers all dates, including beyond +90d.
+            payload = {
+                "goal": goal.sport,
+                "version": plan.version,
+                "weeks": _plan_to_payload(plan)["weeks"],
+            }
+            plan.provider_plan_id = provider.push_plan(payload)
+            last = _all_workouts(plan)[-1].date
+            plan.synced_until = last
+        else:
+            # Rolling scheduled-workout sync: each call pushes the next
+            # window of not-yet-synced workouts (today..+90d).
+            window_start = plan.synced_until or (today - dt.timedelta(days=1))
+            pushes = _scheduled_pushes(plan, window_start, horizon)
+            provider.schedule_workouts(pushes)
+            warnings = getattr(provider, "warnings", None) or []
+            for warning in warnings:
+                log.warning("Coros sync warning (plan %s): %s", plan.id, warning)
+            plan.synced_until = horizon
     except Exception as exc:
-        # Coros sync failure -> plan stays Approved, retry allowed.
+        # Coros sync failure -> plan stays Approved/Active, retry allowed.
         db.rollback()
         raise HTTPException(status_code=502, detail=f"Coros sync failed: {exc}")
 

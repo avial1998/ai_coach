@@ -28,7 +28,20 @@ def init_db() -> None:
     # Import models so they register on Base.metadata before create_all.
     from app.core import models  # noqa: F401
 
-    Base.metadata.create_all(bind=get_engine())
+    engine = get_engine()
+    Base.metadata.create_all(bind=engine)
+    _ensure_sqlite_columns(engine)
+
+
+def _ensure_sqlite_columns(engine) -> None:
+    """Add columns introduced after initial create_all (SQLite has no
+    ALTER-less migrations; keep this tiny and explicit)."""
+    if not str(engine.url).startswith("sqlite"):
+        return
+    with engine.begin() as conn:
+        cols = {r[1] for r in conn.exec_driver_sql("PRAGMA table_info(plans)")}
+        if "synced_until" not in cols:
+            conn.exec_driver_sql("ALTER TABLE plans ADD COLUMN synced_until DATE")
 
 
 def get_db():

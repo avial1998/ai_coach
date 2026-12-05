@@ -47,8 +47,10 @@ class MockFitnessProvider(FitnessProvider):
             payload={"source": "mock"},
         )
 
-    def get_athlete_feedback(self, activity_id: str) -> AthleteFeedbackItem | None:
-        return AthleteFeedbackItem(activity_id=activity_id, notes="Felt good", perceived_effort="moderate")
+    def get_athlete_feedback(self, activity: ActivityRecord) -> AthleteFeedbackItem | None:
+        return AthleteFeedbackItem(
+            activity_id=activity.activity_id, notes="Felt good", perceived_effort="moderate"
+        )
 
     def push_plan(self, plan_payload: dict) -> str:
         self._pushed.append(plan_payload)
@@ -59,4 +61,5 @@ class MockFitnessProvider(FitnessProvider):
 
     def schedule_workouts(self, workouts: list[ScheduledWorkoutPush]) -> list[str]:
         self._scheduled.extend(workouts)
+        self.warnings: list[str] = []
         return [f"mock-sw-{i}" for i in range(len(workouts))]

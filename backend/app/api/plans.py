@@ -13,6 +13,16 @@ def generate_plan(data: schemas.PlanGenerateIn, db: Session = Depends(get_db)):
     return service.serialize_plan(db, plan)
 
 
+@router.get("/latest", response_model=schemas.PlanOut)
+def latest_plan(goal_id: int, db: Session = Depends(get_db)):
+    from app.core.repositories import PlanRepository
+
+    plan = PlanRepository(db).latest_for_goal(goal_id)
+    if plan is None:
+        raise HTTPException(status_code=404, detail="No plan for this goal")
+    return service.serialize_plan(db, plan)
+
+
 @router.get("/{plan_id}", response_model=schemas.PlanOut)
 def get_plan(plan_id: int, db: Session = Depends(get_db)):
     plan = service.get_plan(db, plan_id)

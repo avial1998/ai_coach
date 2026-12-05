@@ -46,6 +46,8 @@ class PlanOut(BaseModel):
     goal_id: int
     version: int
     status: str
+    provider_plan_id: str | None = None
+    synced_until: dt.date | None = None
     created_at: dt.datetime
     updated_at: dt.datetime
     weeks: list[PlanWeekOut]
