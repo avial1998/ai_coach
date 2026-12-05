@@ -68,3 +68,5 @@ class HomeOut(BaseModel):
     next_workouts: list[HomeWorkoutOut] = []
     goal_status: str = "OnTrack"
     plan_update_recommended: bool = False
+    proposed_plan_id: int | None = None
+    last_workout: dict | None = None

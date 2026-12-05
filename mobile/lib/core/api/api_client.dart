@@ -81,7 +81,7 @@ class ApiClient {
   // ---- Home / Analysis ----
   Future<dynamic> getHome() => get('/home');
   Future<dynamic> analyze({String? sport}) =>
-      post('/analysis', {?'sport': sport});
+      post('/analysis', {'sport': ?sport});
 }
 
 class ApiException implements Exception {

@@ -29,6 +29,7 @@ def home(db: Session = Depends(get_db)):
     recovery = ""
     next_workouts: list[dict] = []
     plan_update_recommended = False
+    proposed_plan_id = None
 
     if selected_sport:
         fb = CoachFeedbackRepository(db).latest_for_sport(selected_sport)
@@ -60,6 +61,32 @@ def home(db: Session = Depends(get_db)):
                     }
                 )
 
+    if plan_update_recommended:
+        # Latest Review-status plan for the affected sport's goal is the proposal.
+        active = PlanRepository(db).get_active()
+        if active:
+            proposal = db.scalar(
+                select(models.Plan)
+                .where(models.Plan.goal_id == active.goal_id)
+                .where(models.Plan.status == "Review")
+                .order_by(models.Plan.version.desc())
+                .limit(1)
+            )
+            if proposal:
+                proposed_plan_id = proposal.id
+
+    last_workout = None
+    cached = db.scalars(
+        select(models.ActivityCache).order_by(models.ActivityCache.last_synced.desc()).limit(1)
+    ).first()
+    if cached:
+        p = cached.payload or {}
+        last_workout = {
+            "date": p.get("date"),
+            "type": p.get("sport"),
+            "duration": p.get("duration_minutes"),
+        }
+
     return schemas.HomeOut(
         goals=[
             {
@@ -80,4 +107,6 @@ def home(db: Session = Depends(get_db)):
         next_workouts=next_workouts,
         goal_status=goal_status,
         plan_update_recommended=plan_update_recommended,
+        proposed_plan_id=proposed_plan_id,
+        last_workout=last_workout,
     )
