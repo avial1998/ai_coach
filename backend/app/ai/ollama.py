@@ -38,8 +38,10 @@ class OllamaAIService(AIService):
                 ],
                 "stream": False,
                 "format": "json",
+                # Full-plan JSON can exceed the default 2048-token context.
+                "options": {"num_ctx": 8192},
             },
-            timeout=120,
+            timeout=900,
         )
         resp.raise_for_status()
         return resp.json()["message"]["content"]
@@ -53,6 +55,18 @@ class OllamaAIService(AIService):
             '"sequence_no":1,"type":"run|cycle|swim|strength","duration":45,'
             '"intensity":"easy|moderate","is_long_session":false,'
             '"strength":{"purpose":"...","focus_areas":["..."]}}]}]}. '
+            "Rules: schedule ONLY the goal sport plus activities explicitly "
+            "listed in preferences.multi_workout.combinations. Every workout "
+            "must fall on a weekday in preferences.availability for its type. "
+            "Place the long session on the preferences.long_sessions day. "
+            "Keep at least one full rest day per week. Two workouts on one "
+            "date only when configured and both intensity=easy. For strength "
+            "workouts set type=strength with strength.purpose and "
+            "strength.focus_areas only — never exercises, sets or weights. "
+            "Leave at least one full rest day per week and never schedule "
+            "a workout on a weekday where its type is unavailable. "
+            "Include a week entry for EVERY week from the week containing "
+            "start_date through the week containing the goal target_date. "
             f"Context: {context}"
         ))
 
@@ -74,22 +88,3 @@ class OllamaAIService(AIService):
             '"next_workouts":[...],"plan_update_recommended":false}. '
             f"Context: {context}"
         ))
-
-
-class UnimplementedAIService(AIService):
-    """Phase 3 stub for claude/openai providers."""
-
-    def __init__(self, provider: str):
-        self._provider = provider
-
-    def _fail(self):
-        raise NotImplementedError(f"AI provider '{self._provider}' is planned for Phase 3")
-
-    def generate_plan(self, context):
-        self._fail()
-
-    def revise_plan(self, context):
-        self._fail()
-
-    def generate_feedback(self, context):
-        self._fail()

@@ -12,7 +12,7 @@ from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
 from app.core import models
-from app.core.enums import PlanStatus
+from app.core.enums import PlanStatus, Weekday
 from app.core.repositories import (
     AvailabilityRepository,
     CoachFeedbackRepository,
@@ -126,13 +126,13 @@ def _persist_plan(
     return plan
 
 
-def _validate_or_raise(
+def _validate_payload(
     payload: dict[str, Any],
     prefs: dict[str, Any],
     start_date: dt.date,
     target_date: dt.date,
-) -> None:
-    result = validation.validate_plan(
+) -> validation.ValidationResult:
+    return validation.validate_plan(
         payload,
         availability=prefs["availability"],
         long_sessions=prefs["long_sessions"],
@@ -140,6 +140,109 @@ def _validate_or_raise(
         start_date=start_date,
         target_date=target_date,
     )
+
+
+def _repair_payload(
+    payload: dict[str, Any],
+    prefs: dict[str, Any],
+    start_date: dt.date,
+    target_date: dt.date,
+) -> dict[str, Any]:
+    """Enforce availability deterministically: workouts on weekdays where
+    the activity is unavailable are remapped to the closest available
+    weekday in the same ISO week (respecting the two-workout rules), or
+    dropped when no slot exists. Small local models routinely ignore
+    availability rules; the athlete still sees the final plan in Review
+    before approving it."""
+    availability = prefs["availability"]
+    multi = prefs["multi_workout"]
+    long_days = {d for d in prefs["long_sessions"].values() if d}
+    combos: dict[str, set[str]] = {}
+    if multi.get("allow_two_workouts"):
+        for c in multi.get("combinations", []):
+            combos[c["weekday"]] = set(c["activities"])
+
+    def _weekday(d: dt.date) -> str:
+        return list(Weekday)[d.weekday()].value
+
+    def _parse(w: dict) -> dt.date | None:
+        try:
+            return dt.date.fromisoformat(str(w.get("date")))
+        except (TypeError, ValueError):
+            return None
+
+    kept: list[tuple[dict, dict, dt.date]] = []
+    invalid: list[tuple[dict, dict, dt.date]] = []
+    for week in payload.get("weeks", []):
+        for w in week.get("workouts", []):
+            d = _parse(w)
+            allowed = availability.get(w.get("type"))
+            in_range = d is not None and start_date <= d <= target_date
+            if in_range and allowed is not None and _weekday(d) in allowed:
+                kept.append((week, w, d))
+            else:
+                invalid.append((week, w, d))  # type: ignore[arg-type]
+
+    occ: dict[dt.date, list[dict]] = {}
+    for _, w, d in kept:
+        occ.setdefault(d, []).append(w)
+
+    def _can_place(d: dt.date, wtype: str, intensity: str) -> bool:
+        wd = _weekday(d)
+        if wd not in availability.get(wtype, []):
+            return False
+        day = occ.get(d, [])
+        if len(day) >= 2:
+            return False
+        if len(day) == 1:
+            if wd in long_days:
+                return False
+            allowed = combos.get(wd)
+            types = {x.get("type") for x in day} | {wtype}
+            if allowed is None or not types.issubset(allowed):
+                return False
+            if intensity != "easy" or any(
+                x.get("intensity") != "easy" for x in day
+            ):
+                return False
+        return True
+
+    for week, w, d in sorted(invalid, key=lambda t: (t[2] is None, t[2])):
+        wtype = w.get("type")
+        if not isinstance(wtype, str) or d is None:
+            continue  # unparseable — drop; validation would reject anyway
+        monday = d - dt.timedelta(days=d.weekday())
+        candidates = sorted(
+            (
+                monday + dt.timedelta(days=i)
+                for i in range(7)
+                if start_date <= monday + dt.timedelta(days=i) <= target_date
+            ),
+            key=lambda c: abs((c - d).days),
+        )
+        for cand in candidates:
+            if cand != d and _can_place(cand, wtype, w.get("intensity", "easy")):
+                w["date"] = cand.isoformat()
+                occ.setdefault(cand, []).append(w)
+                kept.append((week, w, cand))
+                break
+        # else: no legal slot — dropped silently (rest day absorbs it)
+
+    weeks_out = []
+    for week in payload.get("weeks", []):
+        weeks_out.append({**week, "workouts": [
+            w for wk, w, _ in kept if wk is week
+        ]})
+    return {**payload, "weeks": weeks_out}
+
+
+def _validate_or_raise(
+    payload: dict[str, Any],
+    prefs: dict[str, Any],
+    start_date: dt.date,
+    target_date: dt.date,
+) -> None:
+    result = _validate_payload(payload, prefs, start_date, target_date)
     if not result.valid:
         raise HTTPException(
             status_code=422,
@@ -178,13 +281,31 @@ def generate_plan(db: Session, goal_id: int) -> models.Plan:
         "start_date": start.isoformat(),
     }
 
-    try:
-        payload = ai.generate_plan(context)
-    except Exception as exc:
-        # AI failure -> error, no plan state change (INTEGRATION.md §12).
-        raise HTTPException(status_code=502, detail=f"AI plan generation failed: {exc}")
+    # Real LLMs sometimes violate hard constraints; give the model one
+    # retry with the validation errors before rejecting (422 per §12).
+    payload = None
+    last_errors: list[str] = []
+    for attempt in range(2):
+        try:
+            payload = _repair_payload(ai.generate_plan(context), prefs, start, target)
+        except Exception as exc:
+            # AI failure -> error, no plan state change (INTEGRATION.md §12).
+            raise HTTPException(status_code=502, detail=f"AI plan generation failed: {exc}")
 
-    _validate_or_raise(payload, prefs, start, target)
+        result = _validate_payload(payload, prefs, start, target)
+        if result.valid:
+            last_errors = []
+            break
+        last_errors = result.errors
+        context = {**context, "previous_errors": last_errors}
+    else:
+        payload = None
+
+    if payload is None:
+        raise HTTPException(
+            status_code=422,
+            detail={"message": "Generated plan failed constraint validation", "errors": last_errors},
+        )
     return _persist_plan(db, goal=goal, payload=payload, status=PlanStatus.review.value)
 
 
@@ -280,7 +401,12 @@ def add_comment(db: Session, plan: models.Plan, comment: str) -> models.Plan:
     except Exception as exc:
         raise HTTPException(status_code=502, detail=f"AI plan revision failed: {exc}")
 
-    new_payload = result.get("plan", _plan_to_payload(plan))
+    new_payload = _repair_payload(
+        result.get("plan", _plan_to_payload(plan)),
+        prefs,
+        dt.date.today(),
+        goal.target_date,
+    )
     _validate_or_raise(new_payload, prefs, dt.date.today(), goal.target_date)
 
     return _persist_plan(
