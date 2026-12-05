@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'core/api/api_client.dart';
 import 'core/models/models.dart';
 import 'core/theme.dart';
+import 'core/ui.dart';
 import 'features/active_plan/active_plan_screen.dart';
 import 'features/plan_review/plan_review_screen.dart';
 import 'features/setup/setup_screen.dart';
@@ -45,7 +46,7 @@ class _AppShellState extends State<AppShell> {
   HomeData? _home;
   Plan? _reviewPlan;
   String? _selectedSport;
-  bool _loading = true;
+  bool _loading = false;
   String? _error;
 
   @override
@@ -54,17 +55,18 @@ class _AppShellState extends State<AppShell> {
     _refresh();
   }
 
-  Future<void> _refresh() async {
+  Future<void> _refresh([String? sport]) async {
     setState(() {
       _loading = true;
       _error = null;
     });
     try {
       final home = HomeData.fromJson(
-          await _api.getHome() as Map<String, dynamic>);
+          await _api.getHome(sport: sport ?? _selectedSport)
+              as Map<String, dynamic>);
       setState(() {
         _home = home;
-        _selectedSport ??= home.selectedSport;
+        _selectedSport = home.selectedSport;
         _loading = false;
       });
     } catch (e) {
@@ -75,11 +77,19 @@ class _AppShellState extends State<AppShell> {
     }
   }
 
+  void _selectSport(String sport) {
+    setState(() => _selectedSport = sport);
+    _refresh(sport);
+  }
+
   Future<void> _analyze() async {
     setState(() => _loading = true);
     try {
       await _api.analyze(sport: _selectedSport);
       await _refresh();
+      if (mounted) {
+        showProtoToast(context, 'Workout analyzed.');
+      }
     } catch (e) {
       setState(() {
         _error = e.toString();
@@ -89,9 +99,25 @@ class _AppShellState extends State<AppShell> {
   }
 
   Future<void> _syncActivePlan() async {
-    // Find the latest plan needing sync is handled inside review flow;
-    // here we just re-fetch home.
-    await _refresh();
+    final id = _home?.activePlanId;
+    if (id == null) {
+      if (mounted) showProtoToast(context, 'No active plan to sync.');
+      return;
+    }
+    setState(() => _loading = true);
+    try {
+      await _api.syncPlan(id);
+      await _refresh();
+      if (mounted) {
+        showProtoToast(context, 'Coros calendar is up to date.');
+      }
+    } catch (e) {
+      setState(() {
+        _error = e.toString();
+        _loading = false;
+      });
+      if (mounted) showProtoToast(context, 'Sync failed — plan stays active, retry anytime.');
+    }
   }
 
   Future<void> _openReview(Plan plan) async {
@@ -101,21 +127,37 @@ class _AppShellState extends State<AppShell> {
     });
   }
 
-  Future<void> _generateAndReview(int goalId) async {
+  Future<void> _reviewLatestForSport(String sport) async {
+    final goal = _home?.goals.firstWhere(
+      (g) => g.sport == sport,
+      orElse: () => _home!.goals.first,
+    );
+    if (goal == null) return;
     setState(() => _loading = true);
     try {
       final plan = Plan.fromJson(
-          await _api.generatePlan(goalId) as Map<String, dynamic>);
+          await _api.getLatestPlan(goal.id) as Map<String, dynamic>);
       setState(() {
         _reviewPlan = plan;
         _mode = AppMode.planReview;
         _loading = false;
       });
-    } catch (e) {
-      setState(() {
-        _error = e.toString();
-        _loading = false;
-      });
+    } catch (_) {
+      // No plan yet for this goal — generate one.
+      try {
+        final plan = Plan.fromJson(
+            await _api.generatePlan(goal.id) as Map<String, dynamic>);
+        setState(() {
+          _reviewPlan = plan;
+          _mode = AppMode.planReview;
+          _loading = false;
+        });
+      } catch (e) {
+        setState(() {
+          _error = e.toString();
+          _loading = false;
+        });
+      }
     }
   }
 
@@ -163,13 +205,12 @@ class _AppShellState extends State<AppShell> {
               loading: _loading,
               error: _error,
               selectedSport: _selectedSport,
-              onSelectSport: (s) => setState(() => _selectedSport = s),
+              onSelectSport: _selectSport,
               onAnalyze: _analyze,
               onSync: _syncActivePlan,
               onSetup: () => setState(() => _mode = AppMode.setup),
-              onReviewPlan: _openReview,
               onReviewProposedPlan: _openProposedPlan,
-              onGeneratePlan: _generateAndReview,
+              onReviewLatestPlan: _reviewLatestForSport,
               onRetry: _refresh,
             ),
         },

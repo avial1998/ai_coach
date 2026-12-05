@@ -144,23 +144,31 @@ class HomeData {
     required this.goals,
     this.selectedSport,
     required this.coachMessage,
+    this.coachSubMessage = '',
     required this.recoveryRecommendation,
     required this.nextWorkouts,
     required this.goalStatus,
     required this.planUpdateRecommended,
     this.proposedPlanId,
     this.lastWorkout,
+    this.activePlanId,
+    this.activePlanVersion,
+    this.activePlanStatus,
   });
 
   final List<Goal> goals;
   final String? selectedSport;
   final String coachMessage;
+  final String coachSubMessage;
   final String recoveryRecommendation;
   final List<Workout> nextWorkouts;
   final String goalStatus;
   final bool planUpdateRecommended;
   final int? proposedPlanId;
   final Map<String, dynamic>? lastWorkout;
+  final int? activePlanId;
+  final int? activePlanVersion;
+  final String? activePlanStatus;
 
   factory HomeData.fromJson(Map<String, dynamic> j) => HomeData(
         goals: (j['goals'] as List)
@@ -168,6 +176,7 @@ class HomeData {
             .toList(),
         selectedSport: j['selected_sport'] as String?,
         coachMessage: j['coach_message'] as String? ?? '',
+        coachSubMessage: j['coach_sub_message'] as String? ?? '',
         recoveryRecommendation: j['recovery_recommendation'] as String? ?? '',
         nextWorkouts: (j['next_workouts'] as List? ?? [])
             .map((w) => Workout.fromJson({
@@ -185,5 +194,8 @@ class HomeData {
         planUpdateRecommended: j['plan_update_recommended'] as bool? ?? false,
         proposedPlanId: j['proposed_plan_id'] as int?,
         lastWorkout: j['last_workout'] as Map<String, dynamic>?,
+        activePlanId: j['active_plan_id'] as int?,
+        activePlanVersion: j['active_plan_version'] as int?,
+        activePlanStatus: j['active_plan_status'] as String?,
       );
 }

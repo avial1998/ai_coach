@@ -81,7 +81,8 @@ class ApiClient {
   Future<dynamic> syncPlan(int id) => post('/plans/$id/sync');
 
   // ---- Home / Analysis ----
-  Future<dynamic> getHome() => get('/home');
+  Future<dynamic> getHome({String? sport}) =>
+      get('/home${sport == null ? '' : '?sport=$sport'}');
   Future<dynamic> analyze({String? sport}) =>
       post('/analysis', {'sport': ?sport});
 }

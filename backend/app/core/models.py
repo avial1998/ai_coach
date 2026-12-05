@@ -172,6 +172,7 @@ class CoachFeedback(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     sport: Mapped[str] = mapped_column(String(16))
     coach_message: Mapped[str] = mapped_column(Text)
+    coach_sub_message: Mapped[str] = mapped_column(Text, default="")
     recovery_recommendation: Mapped[str] = mapped_column(Text, default="")
     # JSON list of next workout summaries
     next_workouts: Mapped[list] = mapped_column(JSON, default=list)

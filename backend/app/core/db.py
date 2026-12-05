@@ -42,6 +42,11 @@ def _ensure_sqlite_columns(engine) -> None:
         cols = {r[1] for r in conn.exec_driver_sql("PRAGMA table_info(plans)")}
         if "synced_until" not in cols:
             conn.exec_driver_sql("ALTER TABLE plans ADD COLUMN synced_until DATE")
+        fb_cols = {r[1] for r in conn.exec_driver_sql("PRAGMA table_info(coach_feedback)")}
+        if "coach_sub_message" not in fb_cols:
+            conn.exec_driver_sql(
+                "ALTER TABLE coach_feedback ADD COLUMN coach_sub_message TEXT DEFAULT ''"
+            )
 
 
 def get_db():

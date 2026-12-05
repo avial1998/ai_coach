@@ -66,9 +66,13 @@ class HomeOut(BaseModel):
     goals: list[dict]
     selected_sport: str | None = None
     coach_message: str = ""
+    coach_sub_message: str = ""
     recovery_recommendation: str = ""
     next_workouts: list[HomeWorkoutOut] = []
     goal_status: str = "OnTrack"
     plan_update_recommended: bool = False
     proposed_plan_id: int | None = None
     last_workout: dict | None = None
+    active_plan_id: int | None = None
+    active_plan_version: int | None = None
+    active_plan_status: str | None = None

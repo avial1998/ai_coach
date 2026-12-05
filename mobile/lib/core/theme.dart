@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-/// Dark-first, sports-watch inspired theme per UI_DESIGN.md.
+/// Design tokens lifted from the prototype (AI Coach for Coros_ Prototype.html).
 class AppColors {
   static const bg = Color(0xFF101316);
   static const surface1 = Color(0xFF171B1F);
@@ -9,11 +9,14 @@ class AppColors {
   static const text = Color(0xFFE8ECEF);
   static const muted = Color(0xFF9AA5AE);
 
-  // Sport accents (muted)
-  static const run = Color(0xFFD6A074); // muted orange
-  static const cycle = Color(0xFFE5C07B); // muted yellow
-  static const swim = Color(0xFF7FB3D5); // muted blue
+  // Sport accents — prototype: run sage, ride tan, swim blue.
+  static const run = Color(0xFFA9C47F);
+  static const cycle = Color(0xFFD6A074);
+  static const swim = Color(0xFF82B4CC);
   static const strength = Color(0xFF9AA5AE);
+
+  /// Banner / "changed" accent (prototype uses --ride for notices).
+  static const notice = cycle;
 
   static Color sportAccent(String sport) => switch (sport) {
         'run' => run,
@@ -58,7 +61,11 @@ ThemeData buildTheme() {
       fillColor: AppColors.bg,
       border: OutlineInputBorder(
         borderRadius: BorderRadius.circular(10),
-        borderSide: const BorderSide(color: AppColors.border),
+        borderSide: const BorderSide(color: AppColors.border, width: 1.5),
+      ),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(10),
+        borderSide: const BorderSide(color: AppColors.border, width: 1.5),
       ),
     ),
     useMaterial3: true,

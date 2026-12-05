@@ -132,6 +132,7 @@ def analyze(db: Session, sport: str | None = None) -> dict[str, Any]:
     fb = CoachFeedbackRepository(db).create(
         sport=target_sport or "run",
         coach_message=feedback.get("coach_message", ""),
+        coach_sub_message=feedback.get("coach_sub_message", ""),
         recovery_recommendation=feedback.get("recovery_recommendation", ""),
         next_workouts=feedback.get("next_workouts", []),
         plan_update_recommended=plan_update_recommended,

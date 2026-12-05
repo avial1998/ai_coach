@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/api/api_client.dart';
 import '../../core/theme.dart';
+import '../../core/ui.dart';
 
 /// Setup Mode — single page: Goals, Availability, Long Sessions,
 /// Strength Environment, Multiple Workout Configuration.
@@ -200,260 +201,342 @@ class _SetupScreenState extends State<SetupScreen> {
     if (_loading) return const Center(child: CircularProgressIndicator());
     _ensureGoalCtrls();
 
-    return ListView(
-      padding: const EdgeInsets.all(16),
-      children: [
-        const Text('Setup',
-            style: TextStyle(fontSize: 26, fontWeight: FontWeight.w800)),
-        const SizedBox(height: 16),
+    final wide = MediaQuery.of(context).size.width >= 900;
 
-        // Goals
-        _section('GOALS', [
-          for (final s in _sports) _goalEditor(s.$1, s.$2),
-        ]),
+    // Prototype layout (.sg grid): Availability | Long sessions +
+    // Strength environment, then full-width rows. Content is sized to
+    // fit the viewport — no page scrolling.
+    final grid = wide
+        ? Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(child: _availabilityCard()),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  children: [
+                    _longSessionsCard(),
+                    const SizedBox(height: 14),
+                    _strengthCard(),
+                  ],
+                ),
+              ),
+            ],
+          )
+        : Column(
+            children: [
+              _availabilityCard(),
+              const SizedBox(height: 14),
+              _longSessionsCard(),
+              const SizedBox(height: 14),
+              _strengthCard(),
+            ],
+          );
 
-        // Availability
-        _section('AVAILABILITY', [
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(12),
-              child: Column(
+    return ProtoWrap(
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
                 children: [
-                  for (final a in _activities)
-                    Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 4),
-                      child: Row(
-                        children: [
-                          SizedBox(
-                              width: 80,
-                              child: Text(a.$2,
-                                  style: const TextStyle(fontSize: 14))),
-                          Expanded(
-                            child: Wrap(
-                              spacing: 6,
-                              children: [
-                                for (final d in _weekdays)
-                                  FilterChip(
-                                    label: Text(d),
-                                    selected:
-                                        _availability[a.$1]!.contains(d),
-                                    onSelected: (sel) => setState(() {
-                                      if (sel) {
-                                        _availability[a.$1]!.add(d);
-                                      } else {
-                                        _availability[a.$1]!.remove(d);
-                                        // Deselect from combos too
-                                        for (final set in _combos.values) {
-                                          set.remove(a.$1);
-                                        }
-                                      }
-                                      _fixLongSessions();
-                                    }),
-                                    selectedColor: AppColors.run
-                                        .withValues(alpha: 0.2),
-                                    checkmarkColor: AppColors.run,
-                                  ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
+                  InkWell(
+                    onTap: widget.onDone,
+                    child: const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 10),
+                      child: Text('← Back to home',
+                          style: TextStyle(
+                              color: AppColors.muted, fontSize: 14)),
                     ),
+                  ),
+                  const SizedBox(width: 8),
+                  const Text('Setup',
+                      style: TextStyle(
+                          fontSize: 26, fontWeight: FontWeight.w800)),
                 ],
               ),
-            ),
-          ),
-        ]),
+              const SizedBox(height: 14),
 
-        // Long sessions
-        _section('LONG SESSIONS', [
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(12),
-              child: Column(
-                children: [
-                  for (final s in _sports)
-                    Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 4),
-                      child: Row(
-                        children: [
-                          SizedBox(
-                              width: 110,
-                              child: Text('Long ${s.$2}',
-                                  style: const TextStyle(fontSize: 14))),
-                          Expanded(
-                            child: DropdownButton<String>(
-                              value: _longSessions[s.$1],
-                              isExpanded: true,
-                              hint: const Text('None'),
-                              items: [
-                                const DropdownMenuItem(
-                                    value: null, child: Text('None')),
-                                for (final d in _weekdays)
-                                  if (_availability[s.$1]!.contains(d))
-                                    DropdownMenuItem(
-                                        value: d, child: Text(d)),
-                              ],
-                              onChanged: (v) => setState(() {
-                                _longSessions[s.$1] = v;
-                                _fixCombos();
-                              }),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                ],
-              ),
-            ),
-          ),
-        ]),
-
-        // Strength environment
-        _section('STRENGTH ENVIRONMENT', [
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(12),
-              child: Wrap(
-                spacing: 8,
-                children: [
-                  for (final e in _envOptions)
-                    FilterChip(
-                      label: Text(e.$2),
-                      selected: _environments.contains(e.$1),
-                      onSelected: (sel) => setState(() {
-                        if (sel) {
-                          _environments.add(e.$1);
-                        } else {
-                          _environments.remove(e.$1);
-                        }
-                      }),
-                      selectedColor: AppColors.swim.withValues(alpha: 0.2),
-                      checkmarkColor: AppColors.swim,
-                    ),
-                ],
-              ),
-            ),
-          ),
-        ]),
-
-        // Multi-workout config
-        _section('TWO WORKOUTS IN A DAY', [
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(12),
-              child: Column(
+              // Goals — one compact card per sport, side by side
+              Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  CheckboxListTile(
-                    value: _allowTwo,
-                    onChanged: (v) =>
-                        setState(() => _allowTwo = v ?? false),
-                    title: const Text('Allow 2 workouts on easy days'),
-                    controlAffinity: ListTileControlAffinity.leading,
-                    contentPadding: EdgeInsets.zero,
-                  ),
-                  if (_allowTwo) ...[
-                    const Text(
-                      'Pick the days that may hold two workouts, then tick what '
-                      'can be combined. Long-session days stay single.',
-                      style: TextStyle(fontSize: 12, color: AppColors.muted),
-                    ),
-                    const SizedBox(height: 8),
-                    Wrap(
-                      spacing: 6,
-                      children: [
-                        for (final d in _weekdays)
-                          FilterChip(
-                            label: Text(d),
-                            selected: _comboDays.contains(d),
-                            onSelected: _longDays.contains(d)
-                                ? null
-                                : (sel) => setState(() {
-                                      if (sel) {
-                                        _comboDays.add(d);
-                                        _combos.putIfAbsent(d, () => {});
-                                      } else {
-                                        _comboDays.remove(d);
-                                        _combos.remove(d);
-                                      }
-                                    }),
-                          ),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                    for (final d in _comboDays)
-                      Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 4),
-                        child: Row(
-                          children: [
-                            SizedBox(
-                                width: 36,
-                                child: Text(d,
-                                    style:
-                                        const TextStyle(fontSize: 13))),
-                            for (final a in _activities)
-                              if (_availability[a.$1]!.contains(d))
-                                Padding(
-                                  padding:
-                                      const EdgeInsets.only(right: 8),
-                                  child: FilterChip(
-                                    label: Text(a.$2,
-                                        style: const TextStyle(
-                                            fontSize: 12)),
-                                    selected: _combos[d]
-                                            ?.contains(a.$1) ??
-                                        false,
-                                    onSelected: (sel) => setState(() {
-                                      if (sel) {
-                                        _combos[d]!.add(a.$1);
-                                      } else {
-                                        _combos[d]!.remove(a.$1);
-                                      }
-                                    }),
-                                    visualDensity: VisualDensity.compact,
-                                  ),
-                                ),
-                            if ((_combos[d]?.length ?? 0) < 2)
-                              const Text('Tick at least 2',
-                                  style: TextStyle(
-                                      fontSize: 11,
-                                      color: AppColors.cycle)),
-                          ],
-                        ),
-                      ),
+                  for (var i = 0; i < _sports.length; i++) ...[
+                    if (i > 0) const SizedBox(width: 14),
+                    Expanded(
+                        child: _goalEditor(_sports[i].$1, _sports[i].$2)),
                   ],
                 ],
               ),
+              const SizedBox(height: 14),
+
+              // .sg grid — fits remaining height; scrolls only if cramped
+              Expanded(child: SingleChildScrollView(child: grid)),
+              const SizedBox(height: 14),
+
+              _twoWorkoutsCard(),
+              const SizedBox(height: 14),
+
+              if (_error != null)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Text(_error!,
+                      style: const TextStyle(color: Colors.redAccent)),
+                ),
+              ProtoButton(
+                label: 'Save and regenerate plan',
+                primary: true,
+                accent: AppColors.run,
+                busy: _saving,
+                expand: true,
+                onPressed: _saving ? null : _savePreferences,
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _card(String label, List<Widget> children) {
+    return ProtoCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          ProtoLabel(label),
+          const SizedBox(height: 10),
+          ...children,
+        ],
+      ),
+    );
+  }
+
+  Widget _availabilityCard() {
+    return _card('AVAILABILITY', [
+      for (final a in _activities)
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 3),
+          child: Row(
+            children: [
+              SizedBox(
+                  width: 76,
+                  child: Text(a.$2,
+                      style: const TextStyle(fontSize: 14))),
+              Expanded(
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    for (final d in _weekdays)
+                      _dayToggle(
+                        label: d,
+                        selected: _availability[a.$1]!.contains(d),
+                        accent: AppColors.run,
+                        onTap: () => setState(() {
+                          if (_availability[a.$1]!.contains(d)) {
+                            _availability[a.$1]!.remove(d);
+                            for (final set in _combos.values) {
+                              set.remove(a.$1);
+                            }
+                          } else {
+                            _availability[a.$1]!.add(d);
+                          }
+                          _fixLongSessions();
+                        }),
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+    ]);
+  }
+
+  Widget _longSessionsCard() {
+    return _card('LONG SESSIONS', [
+      for (final s in _sports)
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 3),
+          child: Row(
+            children: [
+              SizedBox(
+                  width: 90,
+                  child: Text('Long ${s.$2}',
+                      style: const TextStyle(fontSize: 14))),
+              Expanded(
+                child: DropdownButton<String>(
+                  value: _longSessions[s.$1],
+                  isExpanded: true,
+                  isDense: true,
+                  hint: const Text('None',
+                      style: TextStyle(color: AppColors.muted)),
+                  items: [
+                    const DropdownMenuItem(
+                        value: null, child: Text('None')),
+                    for (final d in _weekdays)
+                      if (_availability[s.$1]!.contains(d))
+                        DropdownMenuItem(value: d, child: Text(d)),
+                  ],
+                  onChanged: (v) => setState(() {
+                    _longSessions[s.$1] = v;
+                    _fixCombos();
+                  }),
+                ),
+              ),
+            ],
+          ),
+        ),
+    ]);
+  }
+
+  Widget _strengthCard() {
+    return _card('STRENGTH ENVIRONMENT', [
+      Wrap(
+        spacing: 8,
+        runSpacing: 4,
+        children: [
+          for (final e in _envOptions)
+            _dayToggle(
+              label: e.$2,
+              selected: _environments.contains(e.$1),
+              accent: AppColors.swim,
+              onTap: () => setState(() {
+                if (_environments.contains(e.$1)) {
+                  _environments.remove(e.$1);
+                } else {
+                  _environments.add(e.$1);
+                }
+              }),
+            ),
+        ],
+      ),
+    ]);
+  }
+
+  Widget _twoWorkoutsCard() {
+    return _card('TWO WORKOUTS IN A DAY', [
+      InkWell(
+        onTap: () => setState(() => _allowTwo = !_allowTwo),
+        child: Row(
+          children: [
+            SizedBox(
+              width: 20,
+              height: 20,
+              child: Checkbox(
+                value: _allowTwo,
+                onChanged: (v) =>
+                    setState(() => _allowTwo = v ?? false),
+                visualDensity: VisualDensity.compact,
+              ),
+            ),
+            const SizedBox(width: 8),
+            const Text('Allow 2 workouts on easy days',
+                style: TextStyle(fontSize: 14)),
+          ],
+        ),
+      ),
+      if (_allowTwo) ...[
+        const SizedBox(height: 8),
+        const Text(
+          'Pick the days that may hold two workouts, then tick what can be '
+          'combined. Long-session days stay single.',
+          style: TextStyle(fontSize: 12, color: AppColors.muted),
+        ),
+        const SizedBox(height: 8),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            for (final d in _weekdays)
+              _dayToggle(
+                label: d,
+                selected: _comboDays.contains(d),
+                accent: AppColors.cycle,
+                enabled: !_longDays.contains(d),
+                onTap: () => setState(() {
+                  if (_comboDays.contains(d)) {
+                    _comboDays.remove(d);
+                    _combos.remove(d);
+                  } else {
+                    _comboDays.add(d);
+                    _combos.putIfAbsent(d, () => {});
+                  }
+                }),
+              ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        for (final d in _comboDays)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 3),
+            child: Row(
+              children: [
+                SizedBox(
+                    width: 30,
+                    child: Text(d,
+                        style: const TextStyle(fontSize: 13))),
+                for (final a in _activities)
+                  if (_availability[a.$1]!.contains(d))
+                    Padding(
+                      padding: const EdgeInsets.only(right: 10),
+                      child: InkWell(
+                        onTap: () => setState(() {
+                          final set = _combos[d]!;
+                          if (set.contains(a.$1)) {
+                            set.remove(a.$1);
+                          } else {
+                            set.add(a.$1);
+                          }
+                        }),
+                        child: Row(
+                          children: [
+                            SizedBox(
+                              width: 16,
+                              height: 16,
+                              child: Checkbox(
+                                value: _combos[d]!.contains(a.$1),
+                                onChanged: (_) => setState(() {
+                                  final set = _combos[d]!;
+                                  if (set.contains(a.$1)) {
+                                    set.remove(a.$1);
+                                  } else {
+                                    set.add(a.$1);
+                                  }
+                                }),
+                                visualDensity: VisualDensity.compact,
+                              ),
+                            ),
+                            const SizedBox(width: 4),
+                            Text(a.$2,
+                                style: const TextStyle(fontSize: 13)),
+                          ],
+                        ),
+                      ),
+                    ),
+                if ((_combos[d]?.length ?? 0) < 2)
+                  const Text('Tick at least 2',
+                      style: TextStyle(
+                          fontSize: 11, color: AppColors.cycle)),
+              ],
             ),
           ),
-        ]),
-
-        if (_error != null)
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 12),
-            child: Text(_error!,
-                style: const TextStyle(color: Colors.redAccent)),
-          ),
-
-        const SizedBox(height: 8),
-        FilledButton(
-          onPressed: _saving ? null : _savePreferences,
-          style: FilledButton.styleFrom(
-            backgroundColor: AppColors.run.withValues(alpha: 0.18),
-            foregroundColor: AppColors.run,
-            minimumSize: const Size.fromHeight(48),
-          ),
-          child: _saving
-              ? const SizedBox(
-                  width: 20,
-                  height: 20,
-                  child: CircularProgressIndicator(strokeWidth: 2))
-              : const Text('Save and regenerate plan',
-                  style: TextStyle(fontWeight: FontWeight.w700)),
-        ),
-        const SizedBox(height: 32),
       ],
+    ]);
+  }
+
+  Widget _dayToggle({
+    required String label,
+    required bool selected,
+    required Color accent,
+    required VoidCallback onTap,
+    bool enabled = true,
+  }) {
+    return ProtoToggle(
+      label: label,
+      selected: selected,
+      accent: accent,
+      enabled: enabled,
+      onTap: onTap,
     );
   }
 
@@ -478,33 +561,12 @@ class _SetupScreenState extends State<SetupScreen> {
     }
   }
 
-  Widget _section(String title, List<Widget> children) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 18),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(title,
-              style: const TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: 1.4,
-                  color: AppColors.muted)),
-          const SizedBox(height: 8),
-          ...children,
-        ],
-      ),
-    );
-  }
-
   Widget _goalEditor(String sport, String label) {
     final ctrls = _goalCtrls[sport]!;
     final accent = AppColors.sportAccent(sport);
-    return Card(
-      margin: const EdgeInsets.only(bottom: 10),
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Column(
+    return ProtoCard(
+      padding: const EdgeInsets.all(16),
+      child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(label.toUpperCase(),
@@ -557,7 +619,6 @@ class _SetupScreenState extends State<SetupScreen> {
             ),
           ],
         ),
-      ),
     );
   }
 }

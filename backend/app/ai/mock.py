@@ -175,6 +175,7 @@ class MockAIService(AIService):
     def generate_feedback(self, context: dict[str, Any]) -> dict[str, Any]:
         return {
             "coach_message": "Good effort. You are progressing as expected.",
+            "coach_sub_message": "You are progressing as expected. Your last session still did its job.",
             "recovery_recommendation": "Easy day tomorrow.",
             "next_workouts": context.get("next_workouts", []),
             "plan_update_recommended": False,

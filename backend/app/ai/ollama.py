@@ -84,7 +84,8 @@ class OllamaAIService(AIService):
 
         return json.loads(self._chat(
             "Write coach feedback as JSON: "
-            '{"coach_message":"...","recovery_recommendation":"...",'
+            '{"coach_message":"short headline","coach_sub_message":"one '
+            'or two sentence explanation","recovery_recommendation":"...",'
             '"next_workouts":[...],"plan_update_recommended":false}. '
             f"Context: {context}"
         ))
